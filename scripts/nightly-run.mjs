@@ -76,7 +76,7 @@ export function measure(dir) {
   const tot = Object.values(sh).reduce((a, b) => a + b, 0), kinds = {};
   for (const a of A) kinds[a.kind] = (kinds[a.kind] || 0) + 1 + (a.heldBack || 0);
   const empty = T.filter(t => (t.flags || []).includes('empty')).length;
-  return {turns: T.length, empty, emptyRate: T.length ? empty / T.length : 0, digests: W.length, autopilotShare: tot ? sh.autopilot / tot : 0, share: sh, scenes, deaths, idleMaxHours: idleMax, anomalies: kinds};
+  return {turns: T.length, empty, emptyRate: T.length ? empty / T.length : 0, digests: W.length, autopilotShare: tot ? sh.autopilot / tot : 0, share: sh, scenes, deaths, idleMaxHours: idleMax, anomalies: kinds, records: A};
 }
 export function judge(m, th) {
   const bad = [], chk = (c, msg) => { if (!c) bad.push(msg); };
@@ -96,7 +96,12 @@ async function main() {
   const dir = join(OUT, 'behavior', WORLD);
   try { const {writeReport} = await import('./behavior-report.mjs'); const r = writeReport(join(OUT, 'behavior'), WORLD); if (r && r.file) writeFileSync(join(OUT, 'report.md'), readFileSync(r.file, 'utf8')); } catch (e) { console.error('[nightly] report failed: ' + e.message); }
   const m = measure(dir), bad = judge(m, TH);
+  // the anomalies behind a crossed limit, with who, where and what they were doing, so the log and the issue show the cause without the artifact
+  const over = Object.entries(TH.maxAnomalies || {}).filter(([k, lim]) => (m.anomalies[k] || 0) > lim).map(([k]) => k);
+  const seen = over.flatMap(k => m.records.filter(a => a.kind === k).slice(0, 5)).map(a => { const e = a.evidence || {};
+    return `- ${a.kind}, ${a.clock || 'game min ' + a.gameMin}: ${a.text}` + [e.place && 'in ' + e.place, e.mind && 'mind ' + e.mind, e.doing && 'doing ' + JSON.stringify(e.doing)].filter(Boolean).map(x => '; ' + x).join(''); });
   const L = [`# Nightly agent run (${MINUTES} min at ${SPEED}x, mock minds)`, '', bad.length ? `**${bad.length} threshold${bad.length > 1 ? 's' : ''} crossed**` : 'Every threshold holds.', '', ...bad.map(b => '- ' + b), '',
+    ...(seen.length ? ['What crossed it:', '', ...seen, ''] : []),
     '| measure | value | limit |', '| --- | --- | --- |',
     `| agent turns | ${m.turns} | at least ${TH.minTurns} |`, `| empty turn rate | ${(m.emptyRate * 100).toFixed(0)}% | ${(TH.maxEmptyTurnRate * 100).toFixed(0)}% |`,
     `| autopilot share | ${(m.autopilotShare * 100).toFixed(0)}% | ${(TH.maxAutopilotShare * 100).toFixed(0)}% |`, `| Table scenes | ${m.scenes} | at least ${TH.minTableScenes} |`,
